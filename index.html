@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta
+      name="description"
+      content="双脊温室参数化三维交互演示：透明遮阳网、防虫网、顶部通风与结构柱网。"
+    />
+    <title>双脊温室 · 三维数字化交互演示</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css?v=white-ui-1" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <canvas id="scene-canvas" aria-label="双脊温室三维模型交互场景"></canvas>
+      <div class="ambient-wash" aria-hidden="true"></div>
+      <div class="noise-overlay" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M5 34 13 12h9l-6 22H5Zm15 0L26 8h8l-7 26h-7Zm14 0 6-18h4l-5 18h-5Z" />
+            <path d="M4 39h39" />
+          </svg>
+          <div>
+            <div class="brand-kicker">PARAMETRIC AGRICULTURE / 01</div>
+            <h1>双脊温室</h1>
+          </div>
+        </div>
+        <div class="topbar-spec">
+          <span>40.0 m × 17.5 m</span>
+          <span>16° 双坡</span>
+          <span>13 榀 · 26 根中柱</span>
+        </div>
+        <div class="top-actions">
+          <button id="btn-tour" class="icon-button active" type="button" aria-pressed="true">
+            <span class="tour-dot"></span>
+            自动导览
+          </button>
+          <button id="btn-help" class="icon-square" type="button" aria-label="查看操作说明">?</button>
+          <button id="btn-mobile-left" class="icon-square mobile-only" type="button" aria-label="打开环境控制">控</button>
+          <button id="btn-mobile-right" class="icon-square mobile-only" type="button" aria-label="打开数据面板">数</button>
+        </div>
+      </header>
+
+      <main class="scene-shell">
+        <div id="labels" class="scene-labels" aria-live="polite"></div>
+
+        <aside id="left-panel" class="panel left-panel" aria-label="环境与围护控制">
+          <div class="panel-heading">
+            <span class="section-code">01 / ENVIRONMENT</span>
+            <h2>环境与围护</h2>
+            <p>滑杆控制滚轴收放：100% 展开，0% 完全卷起。</p>
+          </div>
+
+          <section class="control-group sun-control">
+            <div class="control-label">
+              <span>太阳时</span>
+              <output id="sun-value">14:30</output>
+            </div>
+            <input id="sun-hour" class="range" type="range" min="0" max="24" value="14.5" step="0.1" />
+            <div class="range-scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+          </section>
+
+          <section class="control-group">
+            <div class="control-label">
+              <span>屋面遮阳网展开</span>
+              <output id="shade-value">100%</output>
+            </div>
+            <input id="shade-level" class="range range-gold" type="range" min="0" max="100" value="100" />
+            <div class="control-meta">
+              <span>滚轴向中脊收拢</span>
+              <span class="material-key shade-key"></span>
+            </div>
+          </section>
+
+          <section class="control-group">
+            <div class="control-label">
+              <span>防虫网展开</span>
+              <output id="insect-value">100%</output>
+            </div>
+            <input id="insect-level" class="range range-mint" type="range" min="0" max="100" value="100" />
+            <div class="control-meta">
+              <span>滚轴向上收拢</span>
+              <span class="material-key insect-key"></span>
+            </div>
+          </section>
+
+          <section class="control-group">
+            <div class="control-label">
+              <span>顶部通风口</span>
+              <output id="vent-value">35%</output>
+            </div>
+            <input id="vent-level" class="range range-cyan" type="range" min="0" max="100" value="35" />
+            <div class="control-meta">
+              <span>南 0.70 m / 北 1.13 m</span>
+              <span class="live-state"><i></i>联动中</span>
+            </div>
+          </section>
+
+          <div class="layer-list" aria-label="图层快捷开关">
+            <button class="layer-row active" type="button" data-layer="roof">
+              <span>01</span><strong>屋面遮阳层</strong><em>显示</em>
+            </button>
+            <button class="layer-row active" type="button" data-layer="insect">
+              <span>02</span><strong>防虫围护层</strong><em>显示</em>
+            </button>
+            <button class="layer-row active" type="button" data-layer="structure">
+              <span>03</span><strong>钢结构骨架</strong><em>显示</em>
+            </button>
+          </div>
+        </aside>
+
+        <aside id="right-panel" class="panel right-panel" aria-label="温室实时参数">
+          <div class="panel-heading compact">
+            <span class="section-code">02 / LIVE MODEL</span>
+            <h2>环境示意</h2>
+          </div>
+
+          <div class="weather-row">
+            <div>
+              <span class="metric-label">室外估算</span>
+              <strong id="outside-temp">28.4°</strong>
+            </div>
+            <div>
+              <span class="metric-label">室内推算</span>
+              <strong id="inside-temp">31.2°</strong>
+            </div>
+            <div class="weather-symbol" id="weather-symbol" aria-hidden="true">DAY</div>
+          </div>
+
+          <section class="chart-card">
+            <div class="chart-caption">
+              <span>24H 环境趋势</span>
+              <span class="chart-note">参数化示意</span>
+            </div>
+            <svg id="temperature-chart" viewBox="0 0 280 112" role="img" aria-label="24小时温度趋势示意">
+              <defs>
+                <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#8f6017" stop-opacity=".22" />
+                  <stop offset="1" stop-color="#8f6017" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <g class="chart-grid">
+                <path d="M18 20H270M18 56H270M18 92H270" />
+                <path d="M18 12V96M79 12V96M140 12V96M201 12V96M262 12V96" />
+              </g>
+              <path id="chart-area" class="chart-area" d="" />
+              <path id="chart-outside" class="chart-line outside" d="" />
+              <path id="chart-inside" class="chart-line inside" d="" />
+              <line id="chart-now" class="chart-now" x1="0" x2="0" y1="12" y2="96" />
+            </svg>
+            <div class="chart-legend">
+              <span><i class="legend outside"></i>室外</span>
+              <span><i class="legend inside"></i>室内推算</span>
+            </div>
+          </section>
+
+          <div class="metric-grid">
+            <div class="metric-card">
+              <span>内部中柱</span>
+              <strong>26</strong>
+              <small>2 列 × 13 根</small>
+            </div>
+            <div class="metric-card">
+              <span>柱距</span>
+              <strong>3.333</strong>
+              <small>米</small>
+            </div>
+            <div class="metric-card">
+              <span>南北跨度</span>
+              <strong>17.5</strong>
+              <small>米</small>
+            </div>
+            <div class="metric-card">
+              <span>屋面高差</span>
+              <strong>0.43</strong>
+              <small>米</small>
+            </div>
+          </div>
+
+          <section class="status-card">
+            <div class="status-heading">
+              <span>当前模型状态</span>
+              <span class="online-dot">ONLINE</span>
+            </div>
+            <div class="status-row"><span>屋面覆盖</span><strong id="roof-status">细密网 · 100%</strong></div>
+            <div class="status-row"><span>四周围护</span><strong id="insect-status">防虫网 · 100%</strong></div>
+            <div class="status-row"><span>内部落水管</span><strong class="muted">已移除</strong></div>
+          </section>
+        </aside>
+
+        <div class="view-help">
+          <span>拖动旋转</span><i></i><span>滚轮缩放</span><i></i><span>右键平移</span>
+        </div>
+
+        <section class="bottom-dock" aria-label="显示模式与相机机位">
+          <div class="dock-block mode-block">
+            <span class="dock-label">显示模式 / VIEW MODE</span>
+            <div class="segmented">
+              <button class="mode-button active" type="button" data-mode="solid">实景</button>
+              <button class="mode-button" type="button" data-mode="cutaway">剖切</button>
+              <button class="mode-button" type="button" data-mode="exploded">拆解</button>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-block view-block">
+            <span class="dock-label">相机机位 / CAMERA VIEWS</span>
+            <div class="camera-buttons">
+              <button class="camera-button active" type="button" data-view="0"><b>1</b>整体</button>
+              <button class="camera-button" type="button" data-view="1"><b>2</b>双脊</button>
+              <button class="camera-button" type="button" data-view="2"><b>3</b>通风</button>
+              <button class="camera-button" type="button" data-view="3"><b>4</b>柱网</button>
+              <button class="camera-button" type="button" data-view="4"><b>5</b>围护网</button>
+              <button class="camera-button" type="button" data-view="5"><b>6</b>俯视</button>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-block action-block">
+            <button id="btn-labels" class="utility-button active" type="button">标注 ON</button>
+            <button id="btn-reset" class="utility-button" type="button">重置</button>
+          </div>
+        </section>
+      </main>
+
+      <div id="loading-screen" class="loading-screen">
+        <div class="loading-visual">
+          <div class="loading-grid"></div>
+          <div class="loading-gable">
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+        <div class="loading-copy">
+          <span>DOUBLE-RIDGE GREENHOUSE</span>
+          <h2>正在建立三维场景</h2>
+          <div class="load-track"><i id="load-progress"></i></div>
+          <output id="load-percent">0%</output>
+        </div>
+      </div>
+
+      <div id="error-banner" class="error-banner" hidden>
+        <strong>三维模型加载失败</strong>
+        <span id="error-text">请确认通过本地服务器打开页面。</span>
+      </div>
+
+      <dialog id="help-dialog" class="help-dialog">
+        <button id="btn-close-help" class="dialog-close" type="button" aria-label="关闭">×</button>
+        <span class="section-code">SHORTCUTS / GUIDE</span>
+        <h2>交互说明</h2>
+        <div class="help-grid">
+          <span><b>1–6</b>切换机位</span>
+          <span><b>S</b>实景模式</span>
+          <span><b>C</b>剖切模式</span>
+          <span><b>E</b>拆解模式</span>
+          <span><b>L</b>显示/隐藏标注</span>
+          <span><b>空格</b>暂停自动导览</span>
+        </div>
+        <p>页面中的温度与气流为参数化视觉示意，不作为真实环境或工程计算结果。</p>
+      </dialog>
+    </div>
+
+    <script>
+      window.addEventListener("error", (event) => {
+        const banner = document.querySelector("#error-banner");
+        const text = document.querySelector("#error-text");
+        if (!banner || !text) return;
+        banner.hidden = false;
+        text.textContent = event.message || "页面资源加载失败。";
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        const banner = document.querySelector("#error-banner");
+        const text = document.querySelector("#error-text");
+        if (!banner || !text) return;
+        banner.hidden = false;
+        text.textContent = String(event.reason?.message || event.reason || "页面初始化失败。");
+      });
+    </script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+    <script type="module" src="./app.js?v=day-night-1"></script>
+  </body>
+</html>
