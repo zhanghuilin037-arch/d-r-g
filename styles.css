@@ -13,6 +13,8 @@
   --mint: #237562;
   --mint-soft: rgba(35, 117, 98, 0.14);
   --cyan: #2b6d8a;
+  --film: #3b7d8e;
+  --film-soft: rgba(59, 125, 142, 0.14);
   --danger: #b44738;
   --top-height: 74px;
   --bottom-height: 104px;
@@ -393,6 +395,14 @@ input:focus-visible {
   --range-color: var(--cyan);
 }
 
+.range-film {
+  --range-color: var(--film);
+}
+
+.film-control .control-label output {
+  color: var(--film);
+}
+
 .range-scale,
 .control-meta {
   display: flex;
@@ -418,6 +428,13 @@ input:focus-visible {
 .insect-key {
   background-color: rgba(35, 117, 98, 0.12);
   background-image: linear-gradient(90deg, rgba(35, 117, 98, 0.62) 1px, transparent 1px), linear-gradient(rgba(35, 117, 98, 0.62) 1px, transparent 1px);
+}
+
+.film-key {
+  border-color: rgba(59, 125, 142, 0.34);
+  background-color: rgba(205, 230, 226, 0.42);
+  background-image:
+    linear-gradient(125deg, transparent 0 18%, rgba(255, 255, 255, 0.92) 18% 29%, transparent 29% 48%, rgba(255, 255, 255, 0.7) 48% 57%, transparent 57% 100%);
 }
 
 .live-state {
@@ -471,6 +488,10 @@ input:focus-visible {
 
 .layer-row.active em {
   color: var(--gold);
+}
+
+.layer-row.active[data-layer="film"] em {
+  color: var(--film);
 }
 
 .weather-row {
@@ -841,6 +862,10 @@ input:focus-visible {
 
 .scene-label.mint::before {
   border-color: var(--mint);
+}
+
+.scene-label.film::before {
+  border-color: var(--film);
 }
 
 .scene-label::after {

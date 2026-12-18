@@ -10,7 +10,7 @@
     />
     <title>双脊温室 · 三维数字化交互演示</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=white-ui-1" />
+    <link rel="stylesheet" href="styles.css?v=film-layer-1" />
   </head>
   <body>
     <div class="app-shell">
@@ -64,6 +64,18 @@
             <div class="range-scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
           </section>
 
+          <section class="control-group film-control">
+            <div class="control-label">
+              <span>屋面外膜展开</span>
+              <output id="film-value">100%</output>
+            </div>
+            <input id="film-level" class="range range-film" type="range" min="0" max="100" value="100" />
+            <div class="control-meta">
+              <span>外膜滚轴向屋脊收拢</span>
+              <span class="material-key film-key"></span>
+            </div>
+          </section>
+
           <section class="control-group">
             <div class="control-label">
               <span>屋面遮阳网展开</span>
@@ -101,14 +113,17 @@
           </section>
 
           <div class="layer-list" aria-label="图层快捷开关">
+            <button class="layer-row active" type="button" data-layer="film">
+              <span>01</span><strong>屋面外膜层</strong><em>显示</em>
+            </button>
             <button class="layer-row active" type="button" data-layer="roof">
-              <span>01</span><strong>屋面遮阳层</strong><em>显示</em>
+              <span>02</span><strong>屋面遮阳层</strong><em>显示</em>
             </button>
             <button class="layer-row active" type="button" data-layer="insect">
-              <span>02</span><strong>防虫围护层</strong><em>显示</em>
+              <span>03</span><strong>防虫围护层</strong><em>显示</em>
             </button>
             <button class="layer-row active" type="button" data-layer="structure">
-              <span>03</span><strong>钢结构骨架</strong><em>显示</em>
+              <span>04</span><strong>钢结构骨架</strong><em>显示</em>
             </button>
           </div>
         </aside>
@@ -186,6 +201,7 @@
               <span>当前模型状态</span>
               <span class="online-dot">ONLINE</span>
             </div>
+            <div class="status-row"><span>屋面外膜</span><strong id="film-status">透明膜 · 100%</strong></div>
             <div class="status-row"><span>屋面覆盖</span><strong id="roof-status">细密网 · 100%</strong></div>
             <div class="status-row"><span>四周围护</span><strong id="insect-status">防虫网 · 100%</strong></div>
             <div class="status-row"><span>内部落水管</span><strong class="muted">已移除</strong></div>
@@ -289,6 +305,6 @@
         }
       }
     </script>
-    <script type="module" src="./app.js?v=day-night-1"></script>
+    <script type="module" src="./app.js?v=film-layer-1"></script>
   </body>
 </html>

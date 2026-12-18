@@ -14,9 +14,11 @@ const labelsRoot = document.querySelector("#labels");
 
 const state = {
   hour: 14.5,
+  film: 100,
   shade: 100,
   insect: 100,
   vent: 35,
+  filmVisible: true,
   roofVisible: true,
   insectVisible: true,
   structureVisible: true,
@@ -222,7 +224,9 @@ scene.add(modelRoot);
 const roleGroups = {
   structure: [],
   foundation: [],
+  "roof-film": [],
   "roof-net": [],
+  "perimeter-film": [],
   "perimeter-net": [],
   "vent-cover": [],
   drainage: [],
@@ -285,6 +289,50 @@ const netFragmentShader = `
   }
 `;
 
+const filmVertexShader = `
+  varying vec3 vLocalPosition;
+  varying vec3 vViewNormal;
+  varying vec3 vViewPosition;
+  void main() {
+    vLocalPosition = position;
+    vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+    vViewNormal = normalize(normalMatrix * normal);
+    vViewPosition = -viewPosition.xyz;
+    gl_Position = projectionMatrix * viewPosition;
+  }
+`;
+
+const filmFragmentShader = `
+  varying vec3 vLocalPosition;
+  varying vec3 vViewNormal;
+  varying vec3 vViewPosition;
+  uniform vec3 uColor;
+  uniform float uCoverage;
+  uniform float uMinY;
+  uniform float uMaxY;
+  uniform float uOpacity;
+  uniform float uSheen;
+
+  void main() {
+    float deployedMinY = mix(uMaxY, uMinY, uCoverage);
+    if (vLocalPosition.y < deployedMinY - 0.008) discard;
+
+    vec3 normal = normalize(vViewNormal);
+    vec3 viewDirection = normalize(vViewPosition);
+    float facing = abs(dot(normal, viewDirection));
+    float fresnel = pow(1.0 - facing, 2.1);
+    float crease = 0.5 + 0.5 * sin(vLocalPosition.x * 3.7 + vLocalPosition.z * 2.1 + vLocalPosition.y * 4.3);
+    float drift = 0.5 + 0.5 * sin(vLocalPosition.x * 1.25 - vLocalPosition.z * 4.8);
+    float hem = 1.0 - smoothstep(0.0, 0.075, vLocalPosition.y - deployedMinY);
+
+    vec3 shadowTint = uColor * 0.78;
+    vec3 sheenTint = mix(vec3(0.91, 0.98, 0.97), uColor, 0.22);
+    vec3 color = mix(shadowTint, sheenTint, clamp(fresnel * 0.72 + drift * 0.16 + hem * 0.2, 0.0, 1.0));
+    float alpha = uOpacity + fresnel * uSheen + crease * 0.035 + hem * 0.24;
+    gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.8));
+  }
+`;
+
 function makeNetMaterial({ color, gridSize, lineWidth, lineOpacity, holeOpacity }) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -319,6 +367,30 @@ const insectMaterial = makeNetMaterial({
   lineWidth: 0.025,
   lineOpacity: 0.82,
   holeOpacity: 0.09,
+});
+
+function makeFilmMaterial({ color, opacity, sheen }) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(color) },
+      uCoverage: { value: 1 },
+      uMinY: { value: 0 },
+      uMaxY: { value: 6 },
+      uOpacity: { value: opacity },
+      uSheen: { value: sheen },
+    },
+    vertexShader: filmVertexShader,
+    fragmentShader: filmFragmentShader,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+}
+
+const filmMaterial = makeFilmMaterial({
+  color: 0xa9cbc6,
+  opacity: 0.15,
+  sheen: 0.27,
 });
 
 const roleMaterials = {
@@ -367,10 +439,21 @@ function prepareVentCover(mesh) {
 
 const allAnimatedMeshes = [];
 const roofMaterialInstances = [];
+const filmMaterialInstances = [];
 const insectMaterialInstances = [];
 let rollerSet = null;
 
 function cloneNetMaterial(template, mesh, coverage = 1) {
+  const mat = template.clone();
+  mat.uniforms = THREE.UniformsUtils.clone(template.uniforms);
+  mesh.geometry.computeBoundingBox();
+  mat.uniforms.uMinY.value = mesh.geometry.boundingBox.min.y;
+  mat.uniforms.uMaxY.value = mesh.geometry.boundingBox.max.y;
+  mat.uniforms.uCoverage.value = coverage;
+  return mat;
+}
+
+function cloneFilmMaterial(template, mesh, coverage = 1) {
   const mat = template.clone();
   mat.uniforms = THREE.UniformsUtils.clone(template.uniforms);
   mesh.geometry.computeBoundingBox();
@@ -390,13 +473,24 @@ function applyImportedMaterial(mesh) {
     const mat = cloneNetMaterial(insectMaterial, mesh, state.insect / 100);
     mesh.material = mat;
     insectMaterialInstances.push(mat);
+  } else if (role === "roof-film") {
+    const mat = cloneFilmMaterial(filmMaterial, mesh, state.filmVisible ? state.film / 100 : 0);
+    mesh.material = mat;
+    mesh.renderOrder = 2;
+    filmMaterialInstances.push(mat);
+  } else if (role === "perimeter-film") {
+    mesh.material = cloneFilmMaterial(filmMaterial, mesh, 1);
+    mesh.renderOrder = 2;
   } else if (role === "vent-cover") {
     prepareVentCover(mesh);
-    mesh.material = cloneNetMaterial(shadeMaterial, mesh, 1);
+    mesh.material = cloneFilmMaterial(filmMaterial, mesh, 1);
+    mesh.renderOrder = 3;
   } else {
     mesh.material = roleMaterials[role] || roleMaterials.detail;
   }
-  mesh.castShadow = role !== "roof-net" && role !== "perimeter-net";
+  const isFilm = role === "roof-film" || role === "perimeter-film" || role === "vent-cover";
+  const isNet = role === "roof-net" || role === "perimeter-net";
+  mesh.castShadow = !isFilm && !isNet;
   mesh.receiveShadow = true;
   mesh.userData.basePosition = mesh.position.clone();
   if (roleGroups[role]) {
@@ -411,6 +505,7 @@ loader.load(
   (gltf) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
+    const shadeNetSources = [];
 
     model.traverse((child) => {
       if (!child.isMesh) return;
@@ -420,7 +515,24 @@ loader.load(
         "detail";
       child.userData.viewer_role = role;
       applyImportedMaterial(child);
+      const sourceName = child.name || child.parent?.name || "";
+      if (role === "roof-film" && sourceName.includes("屋面完整覆膜")) {
+        shadeNetSources.push(child);
+      }
     });
+
+    for (const source of shadeNetSources) {
+      const netClone = new THREE.Mesh(source.geometry);
+      netClone.name = `${source.name}_遮阳网`;
+      netClone.position.copy(source.position);
+      netClone.position.y -= 0.07;
+      netClone.quaternion.copy(source.quaternion);
+      netClone.scale.copy(source.scale);
+      netClone.userData.viewer_role = "roof-net";
+      netClone.renderOrder = 0;
+      model.add(netClone);
+      applyImportedMaterial(netClone);
+    }
 
     const initialBox = new THREE.Box3().setFromObject(model);
     const center = initialBox.getCenter(new THREE.Vector3());
@@ -516,6 +628,7 @@ const labelData = [
   { text: "通长顶部通风", className: "", position: new THREE.Vector3(4.5, 4.25, -0.8) },
   { text: "两列 × 13 根中柱", className: "", position: new THREE.Vector3(-3.5, 2.9, -0.9) },
   { text: "四周大孔防虫网", className: "mint", position: new THREE.Vector3(8.5, 1.3, -8.4) },
+  { text: "可收放外层透明膜", className: "film", position: new THREE.Vector3(-10, 3.55, 4.6) },
   { text: "屋面细密遮阳网", className: "", position: new THREE.Vector3(9.5, 3.3, -4.8) },
 ];
 const labels = [];
@@ -550,8 +663,12 @@ function updateLabels() {
 }
 
 function updateNetVisuals() {
+  const filmLevel = state.filmVisible ? state.film / 100 : 0;
   const roofLevel = state.roofVisible ? state.shade / 100 : 0;
   const insectLevel = state.insectVisible ? state.insect / 100 : 0;
+  for (const material of filmMaterialInstances) {
+    material.uniforms.uCoverage.value = filmLevel;
+  }
   for (const material of roofMaterialInstances) {
     material.uniforms.uOpacity.value = 0.96;
     material.uniforms.uHoleOpacity.value = 0.11;
@@ -563,11 +680,17 @@ function updateNetVisuals() {
     material.uniforms.uCoverage.value = insectLevel;
   }
 
+  for (const mesh of roleGroups["roof-film"]) {
+    mesh.visible = filmLevel > 0.01 && state.mode !== "cutaway";
+  }
   for (const mesh of roleGroups["roof-net"]) {
     mesh.visible = roofLevel > 0.01 && state.mode !== "cutaway";
   }
   for (const mesh of roleGroups["vent-cover"]) {
-    mesh.visible = roofLevel > 0.01 && state.mode !== "cutaway";
+    mesh.visible = state.filmVisible && state.mode !== "cutaway";
+  }
+  for (const mesh of roleGroups["perimeter-film"]) {
+    mesh.visible = state.filmVisible;
   }
   for (const mesh of roleGroups["perimeter-net"]) {
     mesh.visible = insectLevel > 0.01;
@@ -580,9 +703,13 @@ function updateNetVisuals() {
   if (insectLabel) insectLabel.element.dataset.roleVisible = state.insectVisible ? "1" : "0";
   const roofLabel = labels.find((label) => label.element.textContent.includes("遮阳网"));
   if (roofLabel) roofLabel.element.dataset.roleVisible = state.roofVisible ? "1" : "0";
+  const filmLabel = labels.find((label) => label.element.textContent.includes("外膜"));
+  if (filmLabel) filmLabel.element.dataset.roleVisible = state.filmVisible && state.film > 1 ? "1" : "0";
 
+  const filmStatus = document.querySelector("#film-status");
   const roofStatus = document.querySelector("#roof-status");
   const insectStatus = document.querySelector("#insect-status");
+  if (filmStatus) filmStatus.textContent = `透明膜 · ${state.film}%`;
   if (roofStatus) roofStatus.textContent = `细密网 · ${state.shade}%`;
   if (insectStatus) insectStatus.textContent = `防虫网 · ${state.insect}%`;
   updateRollerPositions();
@@ -599,13 +726,13 @@ function roofSurfaceY(z) {
   return 1.72 + (8.75 - Math.abs(z)) * Math.tan(THREE.MathUtils.degToRad(16));
 }
 
-function makeRoller(length, radius, color, axis) {
+function makeRoller(length, radius, color, axis, { metalness = 0.68, roughness = 0.34 } = {}) {
   const mesh = new THREE.Mesh(
     new THREE.CylinderGeometry(radius, radius, length, 18),
     new THREE.MeshStandardMaterial({
       color,
-      metalness: 0.68,
-      roughness: 0.34,
+      metalness,
+      roughness,
     }),
   );
   if (axis === "x") mesh.rotation.z = Math.PI / 2;
@@ -620,6 +747,8 @@ function buildRollers() {
   rollerSet = {
     roofSouth: makeRoller(39.6, 0.16, 0x111514, "x"),
     roofNorth: makeRoller(39.6, 0.16, 0x111514, "x"),
+    filmSouth: makeRoller(39.6, 0.125, 0xaecbc5, "x", { metalness: 0.34, roughness: 0.26 }),
+    filmNorth: makeRoller(39.6, 0.125, 0xaecbc5, "x", { metalness: 0.34, roughness: 0.26 }),
     sideSouth: makeRoller(39.6, 0.11, 0x7a817a, "x"),
     sideNorth: makeRoller(39.6, 0.11, 0x7a817a, "x"),
     endEast: makeRoller(17.1, 0.11, 0x7a817a, "z"),
@@ -630,15 +759,22 @@ function buildRollers() {
 
 function updateRollerPositions() {
   if (!rollerSet) return;
+  const filmProgress = state.filmVisible ? state.film / 100 : 0;
   const roofProgress = state.roofVisible ? state.shade / 100 : 0;
   const insectProgress = state.insectVisible ? state.insect / 100 : 0;
   const roofEdge = 0.78 + roofProgress * 7.78;
+  const filmEdge = 0.74 + filmProgress * 7.94;
   const exploded = state.mode === "exploded";
-  const roofY = roofSurfaceY(roofEdge) + 0.14 + (exploded ? 4.5 : 0);
+  const roofY = roofSurfaceY(roofEdge) + 0.035 + (exploded ? 4.5 : 0);
+  const filmY = roofSurfaceY(filmEdge) + 0.155 + (exploded ? 4.5 : 0);
   rollerSet.roofSouth.position.set(0, roofY, -roofEdge);
   rollerSet.roofNorth.position.set(0, roofY, roofEdge);
+  rollerSet.filmSouth.position.set(0, filmY, -filmEdge);
+  rollerSet.filmNorth.position.set(0, filmY, filmEdge);
   rollerSet.roofSouth.visible = state.roofVisible && state.mode !== "cutaway";
   rollerSet.roofNorth.visible = state.roofVisible && state.mode !== "cutaway";
+  rollerSet.filmSouth.visible = state.filmVisible && state.mode !== "cutaway";
+  rollerSet.filmNorth.visible = state.filmVisible && state.mode !== "cutaway";
 
   const sideRollY = 1.69 - insectProgress * 1.16 + (exploded ? 2.1 : 0);
   rollerSet.sideSouth.position.set(0, sideRollY, -8.77);
@@ -669,9 +805,9 @@ function updateExplodedPositions(delta) {
     const role = mesh.userData.viewer_role;
     const offset =
       state.mode === "exploded"
-        ? role === "roof-net" || role === "vent-cover"
+        ? role === "roof-net" || role === "roof-film" || role === "vent-cover"
           ? 4.5
-          : role === "perimeter-net"
+          : role === "perimeter-net" || role === "perimeter-film"
             ? 2.1
             : 0
         : 0;
@@ -792,9 +928,10 @@ function outsideTemperature(hour) {
 function insideTemperature(hour) {
   const outside = outsideTemperature(hour);
   const solarGain = 1.8 * Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
+  const filmEffect = state.filmVisible ? state.film / 100 : 0;
   const shadeEffect = 2.8 * (state.shade / 100);
   const ventEffect = 2.4 * (state.vent / 100);
-  return outside + 1.2 + solarGain - shadeEffect * 0.42 - ventEffect;
+  return outside + (1.2 + solarGain) * filmEffect - shadeEffect * 0.42 * filmEffect - ventEffect;
 }
 
 function updateEnvironmentNumbers() {
@@ -852,6 +989,15 @@ document.querySelector("#sun-hour").addEventListener("input", (event) => {
   updateChart();
 });
 
+document.querySelector("#film-level").addEventListener("input", (event) => {
+  state.film = Number(event.target.value);
+  document.querySelector("#film-value").textContent = `${state.film}%`;
+  setRangeFill(event.target);
+  updateNetVisuals();
+  updateEnvironmentNumbers();
+  updateChart();
+});
+
 document.querySelector("#shade-level").addEventListener("input", (event) => {
   state.shade = Number(event.target.value);
   document.querySelector("#shade-value").textContent = `${state.shade}%`;
@@ -888,18 +1034,25 @@ document.querySelectorAll(".camera-button").forEach((button) => {
 document.querySelectorAll(".layer-row").forEach((button) => {
   button.addEventListener("click", () => {
     const layer = button.dataset.layer;
+    if (layer === "film") state.filmVisible = !state.filmVisible;
     if (layer === "roof") state.roofVisible = !state.roofVisible;
     if (layer === "insect") state.insectVisible = !state.insectVisible;
     if (layer === "structure") state.structureVisible = !state.structureVisible;
     const active =
-      layer === "roof"
-        ? state.roofVisible
-        : layer === "insect"
-          ? state.insectVisible
-          : state.structureVisible;
+      layer === "film"
+        ? state.filmVisible
+        : layer === "roof"
+          ? state.roofVisible
+          : layer === "insect"
+            ? state.insectVisible
+            : state.structureVisible;
     button.classList.toggle("active", active);
     button.querySelector("em").textContent = active ? "显示" : "隐藏";
     updateNetVisuals();
+    if (layer === "film") {
+      updateEnvironmentNumbers();
+      updateChart();
+    }
   });
 });
 
@@ -914,9 +1067,11 @@ document.querySelector("#btn-reset").addEventListener("click", resetAll);
 
 function resetAll() {
   state.hour = 14.5;
+  state.film = 100;
   state.shade = 100;
   state.insect = 100;
   state.vent = 35;
+  state.filmVisible = true;
   state.roofVisible = true;
   state.insectVisible = true;
   state.structureVisible = true;
@@ -924,9 +1079,11 @@ function resetAll() {
   state.tour = true;
   state.cameraIndex = 0;
   document.querySelector("#sun-hour").value = String(state.hour);
+  document.querySelector("#film-level").value = String(state.film);
   document.querySelector("#shade-level").value = String(state.shade);
   document.querySelector("#insect-level").value = String(state.insect);
   document.querySelector("#vent-level").value = String(state.vent);
+  document.querySelector("#film-value").textContent = `${state.film}%`;
   document.querySelector("#shade-value").textContent = `${state.shade}%`;
   document.querySelector("#insect-value").textContent = `${state.insect}%`;
   document.querySelector("#vent-value").textContent = `${state.vent}%`;
