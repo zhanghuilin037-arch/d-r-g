@@ -226,6 +226,7 @@ const roleGroups = {
   foundation: [],
   "roof-film": [],
   "roof-net": [],
+  "roof-net-fixed": [],
   "perimeter-film": [],
   "perimeter-net": [],
   "vent-cover": [],
@@ -439,6 +440,7 @@ function prepareVentCover(mesh) {
 
 const allAnimatedMeshes = [];
 const roofMaterialInstances = [];
+const roofCenterMaterialInstances = [];
 const filmMaterialInstances = [];
 const insectMaterialInstances = [];
 let rollerSet = null;
@@ -469,6 +471,10 @@ function applyImportedMaterial(mesh) {
     const mat = cloneNetMaterial(shadeMaterial, mesh, state.shade / 100);
     mesh.material = mat;
     roofMaterialInstances.push(mat);
+  } else if (role === "roof-net-fixed") {
+    const mat = cloneNetMaterial(shadeMaterial, mesh, 1);
+    mesh.material = mat;
+    roofCenterMaterialInstances.push(mat);
   } else if (role === "perimeter-net") {
     const mat = cloneNetMaterial(insectMaterial, mesh, state.insect / 100);
     mesh.material = mat;
@@ -489,7 +495,7 @@ function applyImportedMaterial(mesh) {
     mesh.material = roleMaterials[role] || roleMaterials.detail;
   }
   const isFilm = role === "roof-film" || role === "perimeter-film" || role === "vent-cover";
-  const isNet = role === "roof-net" || role === "perimeter-net";
+  const isNet = role === "roof-net" || role === "roof-net-fixed" || role === "perimeter-net";
   mesh.castShadow = !isFilm && !isNet;
   mesh.receiveShadow = true;
   mesh.userData.basePosition = mesh.position.clone();
@@ -506,6 +512,7 @@ loader.load(
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const shadeNetSources = [];
+    const shadeCenterSources = [];
 
     model.traverse((child) => {
       if (!child.isMesh) return;
@@ -518,17 +525,23 @@ loader.load(
       const sourceName = child.name || child.parent?.name || "";
       if (role === "roof-film" && sourceName.includes("屋面完整覆膜")) {
         shadeNetSources.push(child);
+      } else if (role === "roof-film" && sourceName.includes("屋脊间倾斜连接面")) {
+        shadeCenterSources.push(child);
       }
     });
 
-    for (const source of shadeNetSources) {
+    const shadeClones = [
+      ...shadeNetSources.map((source) => ({ source, role: "roof-net" })),
+      ...shadeCenterSources.map((source) => ({ source, role: "roof-net-fixed" })),
+    ];
+    for (const { source, role } of shadeClones) {
       const netClone = new THREE.Mesh(source.geometry);
       netClone.name = `${source.name}_遮阳网`;
       netClone.position.copy(source.position);
       netClone.position.y -= 0.07;
       netClone.quaternion.copy(source.quaternion);
       netClone.scale.copy(source.scale);
-      netClone.userData.viewer_role = "roof-net";
+      netClone.userData.viewer_role = role;
       netClone.renderOrder = 0;
       model.add(netClone);
       applyImportedMaterial(netClone);
@@ -665,6 +678,7 @@ function updateLabels() {
 function updateNetVisuals() {
   const filmLevel = state.filmVisible ? state.film / 100 : 0;
   const roofLevel = state.roofVisible ? state.shade / 100 : 0;
+  const roofCenterLevel = THREE.MathUtils.clamp(roofLevel / 0.12, 0, 1);
   const insectLevel = state.insectVisible ? state.insect / 100 : 0;
   for (const material of filmMaterialInstances) {
     material.uniforms.uCoverage.value = filmLevel;
@@ -673,6 +687,11 @@ function updateNetVisuals() {
     material.uniforms.uOpacity.value = 0.96;
     material.uniforms.uHoleOpacity.value = 0.11;
     material.uniforms.uCoverage.value = roofLevel;
+  }
+  for (const material of roofCenterMaterialInstances) {
+    material.uniforms.uOpacity.value = 0.96;
+    material.uniforms.uHoleOpacity.value = 0.11;
+    material.uniforms.uCoverage.value = roofCenterLevel;
   }
   for (const material of insectMaterialInstances) {
     material.uniforms.uOpacity.value = 0.82;
@@ -684,6 +703,9 @@ function updateNetVisuals() {
     mesh.visible = filmLevel > 0.01 && state.mode !== "cutaway";
   }
   for (const mesh of roleGroups["roof-net"]) {
+    mesh.visible = roofLevel > 0.01 && state.mode !== "cutaway";
+  }
+  for (const mesh of roleGroups["roof-net-fixed"]) {
     mesh.visible = roofLevel > 0.01 && state.mode !== "cutaway";
   }
   for (const mesh of roleGroups["vent-cover"]) {
@@ -805,7 +827,7 @@ function updateExplodedPositions(delta) {
     const role = mesh.userData.viewer_role;
     const offset =
       state.mode === "exploded"
-        ? role === "roof-net" || role === "roof-film" || role === "vent-cover"
+        ? role === "roof-net" || role === "roof-net-fixed" || role === "roof-film" || role === "vent-cover"
           ? 4.5
           : role === "perimeter-net" || role === "perimeter-film"
             ? 2.1
