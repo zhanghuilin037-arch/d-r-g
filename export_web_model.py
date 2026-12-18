@@ -14,6 +14,8 @@ def viewer_role(name):
         return "vent-cover"
     if "屋面完整覆膜" in name or "屋脊间倾斜连接面" in name or "薄膜上端竖向包边" in name:
         return "roof-film"
+    if "东侧山墙" in name or "西侧山墙" in name:
+        return "perimeter-net"
     if "防虫网" in name:
         return "perimeter-net"
     if "薄膜" in name:

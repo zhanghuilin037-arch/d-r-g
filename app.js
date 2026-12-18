@@ -501,7 +501,7 @@ function applyImportedMaterial(mesh) {
 
 const loader = new GLTFLoader();
 loader.load(
-  "./assets/double_ridge_greenhouse.glb",
+  "./assets/double_ridge_greenhouse.glb?v=gable-insect-1",
   (gltf) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
