@@ -229,6 +229,7 @@ const roleGroups = {
   "roof-net-fixed": [],
   "perimeter-film": [],
   "perimeter-net": [],
+  "ginger-bags": [],
   "vent-cover": [],
   drainage: [],
   door: [],
@@ -355,19 +356,19 @@ function makeNetMaterial({ color, gridSize, lineWidth, lineOpacity, holeOpacity 
 }
 
 const shadeMaterial = makeNetMaterial({
-  color: 0x161a19,
+  color: 0x080a0a,
   gridSize: 0.085,
-  lineWidth: 0.018,
-  lineOpacity: 0.96,
-  holeOpacity: 0.11,
+  lineWidth: 0.021,
+  lineOpacity: 0.985,
+  holeOpacity: 0.06,
 });
 
 const insectMaterial = makeNetMaterial({
-  color: 0x7d867d,
+  color: 0xaeb2b1,
   gridSize: 0.17,
-  lineWidth: 0.025,
-  lineOpacity: 0.82,
-  holeOpacity: 0.09,
+  lineWidth: 0.029,
+  lineOpacity: 0.93,
+  holeOpacity: 0.055,
 });
 
 function makeFilmMaterial({ color, opacity, sheen }) {
@@ -506,9 +507,100 @@ function applyImportedMaterial(mesh) {
 }
 
 const loader = new GLTFLoader();
-loader.load(
-  "./assets/double_ridge_greenhouse.glb?v=gable-insect-1",
-  (gltf) => {
+function loadGLTF(url, onProgress) {
+  return new Promise((resolve, reject) => {
+    loader.load(url, resolve, onProgress, reject);
+  });
+}
+
+/**
+ * Draw all 3,392 bagged ginger plants with 45 instanced draw calls instead of
+ * creating tens of thousands of individual scene nodes. The five template
+ * meshes and exact Blender transforms are exported together with the project.
+ */
+function addInstancedGingerPlanting(model, templateGltf, layout) {
+  const byVariant = Array.from({ length: 5 }, () => []);
+  templateGltf.scene.updateMatrixWorld(true);
+  templateGltf.scene.traverse((child) => {
+    if (!child.isMesh) return;
+    const variant = Number(child.userData.variant ?? child.parent?.userData.variant ?? -1);
+    if (variant < 0 || variant >= byVariant.length) return;
+    byVariant[variant].push(child);
+  });
+
+  const counts = new Array(byVariant.length).fill(0);
+  for (const placement of layout.instances) counts[placement[0]] += 1;
+
+  const plantingRoot = new THREE.Group();
+  plantingRoot.name = "袋式生姜_实例化种植区";
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const unitScale = new THREE.Vector3(1, 1, 1);
+  const matrix = new THREE.Matrix4();
+
+  for (let variant = 0; variant < byVariant.length; variant += 1) {
+    if (!byVariant[variant].length) continue;
+    const placements = layout.instances.filter((placement) => placement[0] === variant);
+    for (const source of byVariant[variant]) {
+      const material = source.material;
+      // The substrate uses a procedural Blender colour, so give its glTF
+      // fallback the approved dark moist-coir colour for real-time rendering.
+      if (material.name.includes("栽培基质")) {
+        material.color.setHex(0x3a2415);
+        material.roughness = 0.91;
+        material.metalness = 0;
+      }
+      const instanced = new THREE.InstancedMesh(source.geometry, material, placements.length);
+      instanced.name = `袋式生姜_模板${variant}_${source.name}`;
+      instanced.userData.viewer_role = "ginger-bags";
+      instanced.castShadow = false;
+      instanced.receiveShadow = true;
+      instanced.frustumCulled = false;
+
+      placements.forEach((placement, index) => {
+        const [, x, y, yaw] = placement;
+        // Blender (x,y,z-up) -> glTF/Three.js (x,z,-y); yaw stays positive about +Y.
+        position.set(x, 0, -y);
+        quaternion.setFromAxisAngle(yAxis, yaw);
+        matrix.compose(position, quaternion, unitScale);
+        instanced.setMatrixAt(index, matrix);
+      });
+      instanced.instanceMatrix.needsUpdate = true;
+      instanced.computeBoundingSphere();
+      plantingRoot.add(instanced);
+      roleGroups["ginger-bags"].push(instanced);
+    }
+  }
+
+  model.add(plantingRoot);
+  window.__gingerPlantingStats = {
+    bags: layout.instances.length,
+    variants: byVariant.length,
+    instancedDrawCalls: plantingRoot.children.length,
+    trianglesPerBag: 20954,
+  };
+  document.documentElement.dataset.gingerBags = String(layout.instances.length);
+  document.documentElement.dataset.gingerDrawCalls = String(plantingRoot.children.length);
+}
+
+const greenhousePromise = loadGLTF(
+  "./assets/double_ridge_greenhouse.glb?v=bagged-ginger-1",
+  (event) => {
+    if (!event.total) return;
+    const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+    loadProgress.style.width = `${percent}%`;
+    loadPercent.textContent = `${percent}%`;
+  },
+);
+const gingerTemplatesPromise = loadGLTF("./assets/ginger_bag_templates.glb?v=bagged-ginger-1");
+const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=bagged-ginger-1").then((response) => {
+  if (!response.ok) throw new Error(`Ginger layout request failed: ${response.status}`);
+  return response.json();
+});
+
+Promise.all([greenhousePromise, gingerTemplatesPromise, gingerLayoutPromise])
+  .then(([gltf, gingerGltf, layout]) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const shadeNetSources = [];
@@ -552,6 +644,7 @@ loader.load(
     model.position.x -= center.x;
     model.position.z -= center.z;
     model.position.y -= initialBox.min.y;
+    addInstancedGingerPlanting(model, gingerGltf, layout);
     modelRoot.add(model);
 
     buildAirflow();
@@ -565,21 +658,14 @@ loader.load(
     updateChart();
     loadingScreen.classList.add("hidden");
     window.setTimeout(() => loadingScreen.remove(), 700);
-  },
-  (event) => {
-    if (!event.total) return;
-    const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
-    loadProgress.style.width = `${percent}%`;
-    loadPercent.textContent = `${percent}%`;
-  },
-  (error) => {
+  })
+  .catch((error) => {
     console.error(error);
     loadingScreen.classList.add("hidden");
     errorBanner.hidden = false;
     errorText.textContent =
-      "请确认 assets/double_ridge_greenhouse.glb 存在，并通过本地服务器打开页面。";
-  },
-);
+      "请确认 assets 中的温室、生姜模板与种植布局文件存在，并通过本地服务器打开页面。";
+  });
 
 let airflow;
 const airflowPaths = [];
@@ -684,18 +770,18 @@ function updateNetVisuals() {
     material.uniforms.uCoverage.value = filmLevel;
   }
   for (const material of roofMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.96;
-    material.uniforms.uHoleOpacity.value = 0.11;
+    material.uniforms.uOpacity.value = 0.985;
+    material.uniforms.uHoleOpacity.value = 0.06;
     material.uniforms.uCoverage.value = roofLevel;
   }
   for (const material of roofCenterMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.96;
-    material.uniforms.uHoleOpacity.value = 0.11;
+    material.uniforms.uOpacity.value = 0.985;
+    material.uniforms.uHoleOpacity.value = 0.06;
     material.uniforms.uCoverage.value = roofCenterLevel;
   }
   for (const material of insectMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.82;
-    material.uniforms.uHoleOpacity.value = 0.09;
+    material.uniforms.uOpacity.value = 0.93;
+    material.uniforms.uHoleOpacity.value = 0.055;
     material.uniforms.uCoverage.value = insectLevel;
   }
 
